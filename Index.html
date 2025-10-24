@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AK Sketch - Image Overlay</title>
+<style>
+  body {
+    margin: 0;
+    overflow: hidden;
+    background: #000;
+    font-family: sans-serif;
+  }
+
+  video, img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  #overlayImage {
+    display: none;
+    touch-action: none; /* disable default browser zoom */
+    transform-origin: center center;
+  }
+
+  #toolbar {
+    position: absolute;
+    bottom: 10px;
+    left: 5%;
+    width: 90%;
+    background: rgba(0,0,0,0.6);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    transition: transform 0.3s ease;
+  }
+
+  #toolbar.hidden {
+    transform: translateY(150%);
+  }
+
+  button {
+    background: #007aff;
+    color: white;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+  }
+
+  input[type="range"] {
+    width: 80px;
+  }
+
+  #toggleUp, #toggleDown {
+    position: absolute;
+    bottom: 80px;
+    right: 20px;
+    background: rgba(0,0,0,0.6);
+    color: white;
+    font-size: 20px;
+    padding: 8px 10px;
+    border-radius: 50%;
+  }
+
+  #toggleDown {
+    display: none;
+  }
+
+  #fileInput {
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<!-- Live Camera -->
+<video id="camera" autoplay playsinline></video>
+
+<!-- Overlay Image -->
+<img id="overlayImage" alt="Overlay Image">
+
+<!-- Toolbar -->
+<div id="toolbar">
+  <button id="cameraBtn">Open Camera</button>
+  <button id="chooseImageBtn">Choose Image</button>
+  <button id="clearBtn">Clear</button>
+  <label>Opacity
+    <input type="range" id="opacityControl" min="0.1" max="1" step="0.1" value="1">
+  </label>
+</div>
+
+<button id="toggleUp">↑</button>
+<button id="toggleDown">↓</button>
+
+<!-- Hidden file input -->
+<input type="file" accept="image/*" id="fileInput">
+
+<script>
+  const video = document.getElementById('camera');
+  const overlayImage = document.getElementById('overlayImage');
+  const cameraBtn = document.getElementById('cameraBtn');
+  const chooseImageBtn = document.getElementById('chooseImageBtn');
+  const fileInput = document.getElementById('fileInput');
+  const clearBtn = document.getElementById('clearBtn');
+  const opacityControl = document.getElementById('opacityControl');
+  const toolbar = document.getElementById('toolbar');
+  const toggleUp = document.getElementById('toggleUp');
+  const toggleDown = document.getElementById('toggleDown');
+
+  let cameraStream = null;
+
+  // Camera start
+  async function startCamera() {
+    stopCamera();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      cameraStream = stream;
+      video.srcObject = stream;
+    } catch (err) {
+      alert("Unable to access camera: " + err.message);
+    }
+  }
+
+  function stopCamera() {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+    }
+  }
+
+  // Choose Image
+  chooseImageBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', e => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      overlayImage.src = ev.target.result;
+      overlayImage.style.display = "block";
+      overlayImage.style.opacity = opacityControl.value;
+      resetTransform();
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // Clear image
+  clearBtn.addEventListener('click', () => {
+    overlayImage.style.display = "none";
+  });
+
+  // Opacity control
+  opacityControl.addEventListener('input', e => {
+    overlayImage.style.opacity = e.target.value;
+  });
+
+  cameraBtn.addEventListener('click', startCamera);
+
+  toggleUp.addEventListener('click', () => {
+    toolbar.classList.remove('hidden');
+    toggleUp.style.display = 'none';
+    toggleDown.style.display = 'block';
+  });
+
+  toggleDown.addEventListener('click', () => {
+    toolbar.classList.add('hidden');
+    toggleDown.style.display = 'none';
+    toggleUp.style.display = 'block';
+  });
+
+  // ========== Move and Zoom Logic ==========
+  let scale = 1;
+  let lastScale = 1;
+  let posX = 0, posY = 0;
+  let lastX = 0, lastY = 0;
+  let startX = 0, startY = 0;
+  let isDragging = false;
+  let lastDistance = 0;
+
+  function resetTransform() {
+    scale = 1;
+    posX = 0;
+    posY = 0;
+    overlayImage.style.transform = `translate(0px, 0px) scale(1)`;
+  }
+
+  function getDistance(touches) {
+    const dx = touches[0].clientX - touches[1].clientX;
+    const dy = touches[0].clientY - touches[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+
+  overlayImage.addEventListener('touchstart', e => {
+    if (e.touches.length === 1) {
+      isDragging = true;
+      startX = e.touches[0].clientX - lastX;
+      startY = e.touches[0].clientY - lastY;
+    } else if (e.touches.length === 2) {
+      lastDistance = getDistance(e.touches);
+      isDragging = false;
+    }
+  });
+
+  overlayImage.addEventListener('touchmove', e => {
+    e.preventDefault();
+    if (e.touches.length === 1 && isDragging) {
+      posX = e.touches[0].clientX - startX;
+      posY = e.touches[0].clientY - startY;
+    } else if (e.touches.length === 2) {
+      const newDistance = getDistance(e.touches);
+      const delta = newDistance / lastDistance;
+      scale = Math.min(Math.max(lastScale * delta, 0.2), 5);
+    }
+    overlayImage.style.transform = `translate(${posX}px, ${posY}px) scale(${scale})`;
+  }, { passive: false });
+
+  overlayImage.addEventListener('touchend', e => {
+    lastX = posX;
+    lastY = posY;
+    lastScale = scale;
+    if (e.touches.length === 0) {
+      isDragging = false;
+    }
+  });
+
+  // Start with camera
+  startCamera();
+</script>
+
+</body>
+</html>
